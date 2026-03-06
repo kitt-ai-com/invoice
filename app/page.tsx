@@ -12,6 +12,7 @@ import {
 } from '@/types/estimate';
 
 const fontOptions = [
+  { value: 'pretendard', label: 'Pretendard', stack: '"Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   { value: 'system', label: '기본 (Sans)', stack: 'system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif' },
   { value: 'serif', label: 'Serif', stack: '"Times New Roman", Georgia, serif' },
   { value: 'mono', label: 'Mono', stack: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace' },
@@ -53,6 +54,38 @@ export default function Home() {
 
       const element = previewRef.current;
 
+      // A4 비율 기준 페이지 높이 (CSS px)
+      const pdfWidth = 210;
+      const pdfHeight = 297;
+      const pageHeightPx = element.offsetWidth * (pdfHeight / pdfWidth);
+
+      // 페이지 경계를 걸치는 요소를 다음 페이지로 밀어내는 spacer 삽입
+      const spacers: HTMLElement[] = [];
+      const insertSpacers = (parent: HTMLElement) => {
+        const children = Array.from(parent.children) as HTMLElement[];
+        for (const child of children) {
+          const top = child.getBoundingClientRect().top - element.getBoundingClientRect().top;
+          const bottom = top + child.offsetHeight;
+          const startPage = Math.floor(top / pageHeightPx);
+          const endPage = Math.floor(Math.max(bottom - 1, 0) / pageHeightPx);
+
+          if (startPage !== endPage) {
+            if (child.offsetHeight < pageHeightPx * 0.7) {
+              // 요소가 페이지보다 작으면 통째로 다음 페이지로
+              const gap = (startPage + 1) * pageHeightPx - top;
+              const spacer = document.createElement('div');
+              spacer.style.height = `${gap}px`;
+              child.parentElement!.insertBefore(spacer, child);
+              spacers.push(spacer);
+            } else {
+              // 요소가 크면 자식 단위로 재귀 처리
+              insertSpacers(child);
+            }
+          }
+        }
+      };
+      insertSpacers(element);
+
       // html2canvas로 전체 컨텐츠 캡처 (scale: 2로 고해상도)
       const canvas = await html2canvas(element, {
         scale: 2,
@@ -63,13 +96,8 @@ export default function Home() {
         windowHeight: element.scrollHeight
       });
 
-      // A4 크기 (mm 단위)
-      const pdfWidth = 210;
-      const pdfHeight = 297;
-
-      // 캡처된 이미지 크기
-      const imgWidth = canvas.width;
-      const imgHeight = canvas.height;
+      // spacer 제거 (원래 레이아웃 복원)
+      spacers.forEach(s => s.remove());
 
       // PDF 생성
       const pdf = new jsPDF({
@@ -79,32 +107,23 @@ export default function Home() {
         compress: true
       });
 
-      // 이미지를 PDF 너비에 맞게 스케일
-      const ratio = imgWidth / imgHeight;
-      const pdfImgWidth = pdfWidth;
-      const pdfImgHeight = pdfWidth / ratio;
+      // 캔버스 픽셀 기준으로 한 페이지에 해당하는 높이 계산
+      const pageCanvasHeight = Math.floor(canvas.width * (pdfHeight / pdfWidth));
+      const totalPages = Math.ceil(canvas.height / pageCanvasHeight);
 
-      // 한 페이지에 들어갈 이미지 높이
-      const pageHeight = pdfHeight;
+      for (let i = 0; i < totalPages; i++) {
+        if (i > 0) pdf.addPage();
 
-      // 필요한 총 페이지 수 계산
-      let heightLeft = pdfImgHeight;
-      let position = 0;
-      let page = 0;
+        const sliceHeight = Math.min(pageCanvasHeight, canvas.height - i * pageCanvasHeight);
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = sliceHeight;
+        const ctx = pageCanvas.getContext('2d')!;
+        ctx.drawImage(canvas, 0, -i * pageCanvasHeight);
 
-      // 캔버스를 이미지로 변환
-      const imgData = canvas.toDataURL('image/png');
-
-      // 첫 페이지 추가
-      pdf.addImage(imgData, 'PNG', 0, position, pdfImgWidth, pdfImgHeight, undefined, 'FAST');
-      heightLeft -= pageHeight;
-
-      // 남은 높이가 있으면 페이지 추가
-      while (heightLeft > 0) {
-        position = -(pageHeight * (++page));
-        pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 0, position, pdfImgWidth, pdfImgHeight, undefined, 'FAST');
-        heightLeft -= pageHeight;
+        const pageData = pageCanvas.toDataURL('image/png');
+        const slicePdfHeight = (sliceHeight / canvas.width) * pdfWidth;
+        pdf.addImage(pageData, 'PNG', 0, 0, pdfWidth, slicePdfHeight, undefined, 'FAST');
       }
 
       const fileName = estimate.fileName.trim() || `estimate-${estimate.estimateNumber}`;
@@ -511,15 +530,15 @@ export default function Home() {
               fontFamily: fontOptions.find(option => option.value === estimate.fontFamily)?.stack,
               width: '210mm',
               maxWidth: '210mm',
-              padding: '48px 40px',
+              padding: '36px 40px',
               boxSizing: 'border-box',
               overflow: 'visible',
               color: '#000000',
               boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
             }}
           >
-            <div className="mb-12">
-              <div className="flex justify-between items-start mb-12">
+            <div className="mb-8">
+              <div className="flex justify-between items-start mb-8">
                 <div>
                   <h1 className="text-3xl font-semibold mb-3" style={{ color: '#000000', letterSpacing: '-0.02em' }}>Invoice</h1>
                   <p className="text-sm" style={{ color: '#666666' }}>{estimate.sender.name}</p>
@@ -540,7 +559,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="text-sm mb-8" style={{ color: '#666', lineHeight: '1.8' }}>
+              <div className="text-sm mb-5" style={{ color: '#666', lineHeight: '1.8' }}>
                 <p><span style={{ color: '#999' }}>ABN:</span> {estimate.sender.businessNumber}</p>
                 <p><span style={{ color: '#999' }}>Email:</span> {estimate.sender.email}</p>
                 <p><span style={{ color: '#999' }}>Phone:</span> {estimate.sender.phone}</p>
@@ -548,7 +567,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="mb-10">
+            <div className="mb-6">
               <h2 className="text-base font-semibold mb-4" style={{ color: '#000000' }}>Description of services</h2>
               <table className="w-full" style={{ fontSize: '14px' }}>
                 <thead>
@@ -572,7 +591,7 @@ export default function Home() {
               </table>
             </div>
 
-            <div className="flex justify-end mb-12 pt-6" style={{ borderTop: '1px solid #e5e5e5' }}>
+            <div className="flex justify-end mb-8 pt-4" style={{ borderTop: '1px solid #e5e5e5' }}>
               <div className="w-96">
                 <div className="flex justify-between py-2 text-sm">
                   <span style={{ color: '#999999' }}>Subtotal</span>
@@ -589,7 +608,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="pt-6" style={{ borderTop: '1px solid #e5e5e5' }}>
+            <div className="pt-4" style={{ borderTop: '1px solid #e5e5e5' }}>
               <p className="text-sm font-semibold mb-3" style={{ color: '#000000' }}>Bank details for payment:</p>
               <div className="text-sm" style={{ color: '#666666', lineHeight: '1.8' }}>
                 <p><span style={{ color: '#999' }}>Bank:</span> {estimate.paymentInfo.bankName}</p>
@@ -600,14 +619,14 @@ export default function Home() {
             </div>
 
             {estimate.notes && (
-              <div className="mt-8 text-sm" style={{ color: '#666666' }}>
+              <div className="mt-5 text-sm" style={{ color: '#666666' }}>
                 <p className="font-semibold mb-2" style={{ color: '#000000' }}>Notes:</p>
                 <p>{estimate.notes}</p>
               </div>
             )}
 
             {estimate.terms && (
-              <div className="mt-6 text-sm" style={{ color: '#666666' }}>
+              <div className="mt-4 text-sm" style={{ color: '#666666' }}>
                 <p className="font-semibold mb-2" style={{ color: '#000000' }}>Terms:</p>
                 <p>{estimate.terms}</p>
               </div>

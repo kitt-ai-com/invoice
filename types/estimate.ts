@@ -82,7 +82,7 @@ export const getDefaultEstimateData = (): EstimateData => {
   return {
     title: '[카이앤컴퍼니] 마케팅 견적서',
     fileName: '', // Will be computed if empty
-    fontFamily: 'system',
+    fontFamily: 'pretendard',
     logoDataUrl: null,
     estimateNumber,
     issueDate: new Date().toLocaleDateString('en-CA'), // YYYY-MM-DD in local time
